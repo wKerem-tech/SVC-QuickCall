@@ -1,0 +1,7 @@
+name: SVCQuickCall
+version: '${version}'
+main: dev.svcquickcall.paper.QuickCallPlugin
+api-version: '1.21'
+description: Instant private one-to-one calls for Simple Voice Chat (companion to the SVC QuickCall client mod).
+authors: [SVC QuickCall contributors]
+depend: [voicechat]

@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "svc-quickcall",
+  "version": "${version}",
+  "name": "SVC QuickCall",
+  "description": "Instant private one-to-one calls for Simple Voice Chat.",
+  "authors": ["SVC QuickCall contributors"],
+  "license": "MIT",
+  "icon": "assets/svc-quickcall/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["dev.svcquickcall.QuickCallMod"],
+    "client": ["dev.svcquickcall.client.QuickCallClient"],
+    "voicechat": ["dev.svcquickcall.voicechat.QuickCallVoicechatPlugin"]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.0",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*",
+    "voicechat": "*"
+  }
+}
