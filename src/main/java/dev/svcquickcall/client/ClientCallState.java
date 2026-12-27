@@ -18,6 +18,9 @@ public final class ClientCallState {
     private static String incomingName;
     private static boolean inCall;
     private static String callName = "";
+    private static final long RING_MILLIS = 21_000L; // the server gives up after 20 seconds
+    private static String outgoingName;
+    private static long outgoingUntil;
 
     private ClientCallState() {}
 
@@ -66,11 +69,19 @@ public final class ClientCallState {
     public static void callState(boolean active, String otherName) {
         inCall = active;
         callName = otherName;
+        outgoingName = null;
         RingtonePlayer.stop();
         if (!active) { incomingCaller = null; incomingName = null; }
     }
-    public static void request(UUID target) {
+    public static void request(UUID target, String name) {
+        outgoingName = name;
+        outgoingUntil = System.currentTimeMillis() + RING_MILLIS;
         send(new QuickCallPayloads.CallRequest(target));
+    }
+    /** Who we are ringing right now, or null. */
+    public static String outgoingName() {
+        if (outgoingName != null && System.currentTimeMillis() > outgoingUntil) outgoingName = null;
+        return outgoingName;
     }
     public static void answer(boolean accepted) {
         RingtonePlayer.stop();
@@ -81,6 +92,7 @@ public final class ClientCallState {
     public static void hangUp() {
         send(new QuickCallPayloads.CallEnd());
         inCall = false;
+        outgoingName = null;
     }
     public static void reset() {
         RingtonePlayer.stop();
@@ -88,6 +100,7 @@ public final class ClientCallState {
         incomingCaller = null;
         incomingName = null;
         inCall = false;
+        outgoingName = null;
         callName = "";
     }
     public static void tick(MinecraftClient client) {

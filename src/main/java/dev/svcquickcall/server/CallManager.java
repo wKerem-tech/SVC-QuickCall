@@ -40,21 +40,28 @@ public final class CallManager {
     }
 
     public static void request(ServerPlayerEntity caller, UUID targetId) {
+        UUID callerId = caller.getUuid();
+        // Already busy: whatever the client shows about that call must stay as it is.
+        if (ACTIVE_BY_PLAYER.containsKey(callerId) || PENDING_BY_TARGET.containsKey(callerId)
+                || PENDING_BY_TARGET.values().stream().anyMatch(p -> p.caller.equals(callerId))) return;
+        if (!ring(caller, targetId)) notifyState(caller, false, ""); // tell the caller instead of leaving them waiting
+    }
+
+    private static boolean ring(ServerPlayerEntity caller, UUID targetId) {
         ServerPlayerEntity target = server().getPlayerManager().getPlayer(targetId);
-        if (target == null || caller.getUuid().equals(targetId) || voicechat == null) return;
+        if (target == null || caller.getUuid().equals(targetId) || voicechat == null) return false;
         if (DND.getOrDefault(targetId, false) || ACTIVE_BY_PLAYER.containsKey(targetId)
-                || ACTIVE_BY_PLAYER.containsKey(caller.getUuid()) || PENDING_BY_TARGET.containsKey(targetId)
-                || PENDING_BY_TARGET.containsKey(caller.getUuid())
-                || PENDING_BY_TARGET.values().stream().anyMatch(p -> p.caller.equals(caller.getUuid())
-                        || p.caller.equals(targetId))) return;
+                || PENDING_BY_TARGET.containsKey(targetId)
+                || PENDING_BY_TARGET.values().stream().anyMatch(p -> p.caller.equals(targetId))) return false;
         VoicechatConnection targetConnection = voicechat.getConnectionOf(targetId);
         VoicechatConnection callerConnection = voicechat.getConnectionOf(caller.getUuid());
-        if (targetConnection == null || callerConnection == null || !targetConnection.isInstalled() || !callerConnection.isInstalled()) return;
+        if (targetConnection == null || callerConnection == null || !targetConnection.isInstalled() || !callerConnection.isInstalled()) return false;
 
-        if (!ServerPlayNetworking.canSend(target, QuickCallPayloads.Incoming.ID)) return;
+        if (!ServerPlayNetworking.canSend(target, QuickCallPayloads.Incoming.ID)) return false;
         PENDING_BY_TARGET.put(targetId, new PendingCall(caller.getUuid(), server().getTicks()));
         ServerPlayNetworking.send(target, new QuickCallPayloads.Incoming(caller.getUuid(), caller.getName().getString()));
         syncDirectory();
+        return true;
     }
 
     public static void respond(ServerPlayerEntity target, UUID callerId, boolean accepted) {
@@ -68,9 +75,9 @@ public final class CallManager {
             syncDirectory();
             return;
         }
-        if (voicechat == null || ACTIVE_BY_PLAYER.containsKey(callerId) || ACTIVE_BY_PLAYER.containsKey(target.getUuid())) return;
-        VoicechatConnection a = voicechat.getConnectionOf(callerId);
-        VoicechatConnection b = voicechat.getConnectionOf(target.getUuid());
+        if (ACTIVE_BY_PLAYER.containsKey(callerId) || ACTIVE_BY_PLAYER.containsKey(target.getUuid())) return;
+        VoicechatConnection a = voicechat == null ? null : voicechat.getConnectionOf(callerId);
+        VoicechatConnection b = voicechat == null ? null : voicechat.getConnectionOf(target.getUuid());
         if (a == null || b == null || !a.isInstalled() || !b.isInstalled()) {
             notifyState(caller, false, "");
             notifyState(target, false, "");
@@ -113,11 +120,14 @@ public final class CallManager {
 
     public static void endCall(UUID playerId) {
         ActiveCall call = ACTIVE_BY_PLAYER.get(playerId);
-        if (call == null) return;
+        if (call == null) {
+            cancelOutgoing(playerId);
+            return;
+        }
         ACTIVE_BY_PLAYER.remove(call.first);
         ACTIVE_BY_PLAYER.remove(call.second);
-        restore(call.first, call.oldFirstGroup);
-        restore(call.second, call.oldSecondGroup);
+        restore(call.first, call.groupId, call.oldFirstGroup);
+        restore(call.second, call.groupId, call.oldSecondGroup);
         ServerPlayerEntity first = server().getPlayerManager().getPlayer(call.first);
         ServerPlayerEntity second = server().getPlayerManager().getPlayer(call.second);
         if (first != null) notifyState(first, false, "");
@@ -125,10 +135,23 @@ public final class CallManager {
         syncDirectory();
     }
 
-    private static void restore(UUID playerId, UUID oldGroupId) {
+    /** The caller hung up before anybody answered. */
+    private static void cancelOutgoing(UUID callerId) {
+        for (Map.Entry<UUID, PendingCall> entry : PENDING_BY_TARGET.entrySet()) {
+            if (!entry.getValue().caller.equals(callerId)) continue;
+            cancelPendingFor(entry.getKey());
+            syncDirectory();
+            return; // a player only ever has one request ringing
+        }
+    }
+
+    private static void restore(UUID playerId, UUID callGroupId, UUID oldGroupId) {
         if (voicechat == null) return;
         VoicechatConnection connection = voicechat.getConnectionOf(playerId);
         if (connection == null) return;
+        // Somebody who joined another group during the call chose that group: leave them in it.
+        Group current = connection.getGroup();
+        if (current != null && !current.getId().equals(callGroupId)) return;
         Group oldGroup = oldGroupId == null ? null : voicechat.getGroup(oldGroupId);
         connection.setGroup(oldGroup);
     }

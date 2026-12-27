@@ -33,9 +33,15 @@ public final class QuickCallClient implements ClientModInitializer {
     }
 
     private static void renderIncoming(DrawContext context) {
-        if (ClientCallState.incomingName() == null || !QuickCallSettings.notifications()) return;
+        if (!QuickCallSettings.notifications()) return;
         MinecraftClient client = MinecraftClient.getInstance();
         int x = client.getWindow().getScaledWidth() / 2;
+        if (ClientCallState.outgoingName() != null) {
+            context.drawCenteredTextWithShadow(client.textRenderer,
+                    Text.literal("Calling " + ClientCallState.outgoingName() + "..."), x, 12, 0xFFFFFFFF);
+            return;
+        }
+        if (ClientCallState.incomingName() == null) return;
         context.drawCenteredTextWithShadow(client.textRenderer,
                 Text.literal(ClientCallState.incomingName() + " is calling...  [Y] Accept  [N] Decline"),
                 x, 12, 0xFFFFFFFF);
