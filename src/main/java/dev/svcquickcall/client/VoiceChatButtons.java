@@ -18,7 +18,7 @@ final class VoiceChatButtons {
             int top = height / 2 + 54;
 
             ButtonWidget call = ButtonWidget.builder(callLabel(), button -> {
-                if (ClientCallState.inCall()) ClientCallState.hangUp();
+                if (ClientCallState.inCall() || ClientCallState.outgoingName() != null) ClientCallState.hangUp();
                 else client.setScreen(new PlayerPickerScreen(screen));
             }).dimensions(center - 102, top, 100, 20).build();
             ButtonWidget dnd = ButtonWidget.builder(dndLabel(), button -> ClientCallState.toggleDnd())
@@ -38,7 +38,8 @@ final class VoiceChatButtons {
     }
 
     private static Text callLabel() {
-        return Text.literal(ClientCallState.inCall() ? "Hang Up" : "Call");
+        if (ClientCallState.inCall()) return Text.literal("Hang Up");
+        return Text.literal(ClientCallState.outgoingName() != null ? "Cancel Call" : "Call");
     }
 
     private static Text dndLabel() {

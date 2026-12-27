@@ -33,7 +33,7 @@ public final class PlayerPickerScreen extends Screen {
                     || player.uuid().equals(MinecraftClient.getInstance().player.getUuid())) continue;
             any = true;
             addDrawableChild(ButtonWidget.builder(Text.literal(player.name()), button -> {
-                ClientCallState.request(player.uuid());
+                ClientCallState.request(player.uuid(), player.name());
                 MinecraftClient.getInstance().setScreen(parent);
             }).dimensions(this.width / 2 - 100, y, 200, 20).build());
             y += 24;

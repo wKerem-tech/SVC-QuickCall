@@ -47,22 +47,28 @@ final class CallManager {
 
     void request(Player caller, UUID targetId) {
         markModded(caller);
+        UUID callerId = caller.getUniqueId();
+        // Already busy: whatever the client shows about that call must stay as it is.
+        if (activeByPlayer.containsKey(callerId) || pendingByTarget.containsKey(callerId)) return;
+        for (PendingCall p : pendingByTarget.values()) if (p.caller.equals(callerId)) return;
+        if (!ring(caller, targetId)) notifyState(caller, false, ""); // tell the caller instead of leaving them waiting
+    }
+
+    private boolean ring(Player caller, UUID targetId) {
         Player target = Bukkit.getPlayer(targetId);
         UUID callerId = caller.getUniqueId();
-        if (target == null || callerId.equals(targetId) || voicechat == null) return;
-        if (!modded.contains(targetId) || dnd.contains(targetId)) return;
-        if (activeByPlayer.containsKey(targetId) || activeByPlayer.containsKey(callerId)) return;
-        if (pendingByTarget.containsKey(targetId) || pendingByTarget.containsKey(callerId)) return;
-        for (PendingCall p : pendingByTarget.values()) {
-            if (p.caller.equals(callerId) || p.caller.equals(targetId)) return;
-        }
+        if (target == null || callerId.equals(targetId) || voicechat == null) return false;
+        if (!modded.contains(targetId) || dnd.contains(targetId)) return false;
+        if (activeByPlayer.containsKey(targetId) || pendingByTarget.containsKey(targetId)) return false;
+        for (PendingCall p : pendingByTarget.values()) if (p.caller.equals(targetId)) return false;
         VoicechatConnection targetConn = voicechat.getConnectionOf(targetId);
         VoicechatConnection callerConn = voicechat.getConnectionOf(callerId);
-        if (targetConn == null || callerConn == null || !targetConn.isInstalled() || !callerConn.isInstalled()) return;
+        if (targetConn == null || callerConn == null || !targetConn.isInstalled() || !callerConn.isInstalled()) return false;
 
         pendingByTarget.put(targetId, new PendingCall(callerId, System.currentTimeMillis()));
         send(target, Wire.INCOMING, Wire.incoming(callerId, caller.getName()));
         syncDirectory();
+        return true;
     }
 
     void respond(Player target, UUID callerId, boolean accepted) {
@@ -79,9 +85,9 @@ final class CallManager {
             syncDirectory();
             return;
         }
-        if (voicechat == null || activeByPlayer.containsKey(callerId) || activeByPlayer.containsKey(targetId)) return;
-        VoicechatConnection a = voicechat.getConnectionOf(callerId);
-        VoicechatConnection b = voicechat.getConnectionOf(targetId);
+        if (activeByPlayer.containsKey(callerId) || activeByPlayer.containsKey(targetId)) return;
+        VoicechatConnection a = voicechat == null ? null : voicechat.getConnectionOf(callerId);
+        VoicechatConnection b = voicechat == null ? null : voicechat.getConnectionOf(targetId);
         if (a == null || b == null || !a.isInstalled() || !b.isInstalled()) {
             notifyState(caller, false, "");
             notifyState(target, false, "");
@@ -104,7 +110,7 @@ final class CallManager {
         a.setGroup(group);
         b.setGroup(group);
 
-        ActiveCall call = new ActiveCall(callerId, targetId, oldA, oldB);
+        ActiveCall call = new ActiveCall(callerId, targetId, callId, oldA, oldB);
         activeByPlayer.put(callerId, call);
         activeByPlayer.put(targetId, call);
         notifyState(caller, true, target.getName());
@@ -114,11 +120,14 @@ final class CallManager {
 
     void endCall(UUID playerId) {
         ActiveCall call = activeByPlayer.get(playerId);
-        if (call == null) return;
+        if (call == null) {
+            cancelOutgoing(playerId);
+            return;
+        }
         activeByPlayer.remove(call.first);
         activeByPlayer.remove(call.second);
-        restore(call.first, call.oldFirstGroup);
-        restore(call.second, call.oldSecondGroup);
+        restore(call.first, call.groupId, call.oldFirstGroup);
+        restore(call.second, call.groupId, call.oldSecondGroup);
         Player first = Bukkit.getPlayer(call.first);
         Player second = Bukkit.getPlayer(call.second);
         if (first != null) notifyState(first, false, "");
@@ -208,10 +217,23 @@ final class CallManager {
         if (target != null) notifyState(target, false, "");
     }
 
-    private void restore(UUID playerId, UUID oldGroupId) {
+    /** The caller hung up before anybody answered. */
+    private void cancelOutgoing(UUID callerId) {
+        for (Map.Entry<UUID, PendingCall> entry : pendingByTarget.entrySet()) {
+            if (!entry.getValue().caller.equals(callerId)) continue;
+            cancelPendingFor(entry.getKey());
+            syncDirectory();
+            return; // a player only ever has one request ringing
+        }
+    }
+
+    private void restore(UUID playerId, UUID callGroupId, UUID oldGroupId) {
         if (voicechat == null) return;
         VoicechatConnection connection = voicechat.getConnectionOf(playerId);
         if (connection == null) return;
+        // Somebody who joined another group during the call chose that group: leave them in it.
+        Group current = connection.getGroup();
+        if (current != null && !current.getId().equals(callGroupId)) return;
         Group oldGroup = oldGroupId == null ? null : voicechat.getGroup(oldGroupId);
         connection.setGroup(oldGroup);
     }
@@ -225,5 +247,5 @@ final class CallManager {
     }
 
     private record PendingCall(UUID caller, long createdMillis) {}
-    private record ActiveCall(UUID first, UUID second, UUID oldFirstGroup, UUID oldSecondGroup) {}
+    private record ActiveCall(UUID first, UUID second, UUID groupId, UUID oldFirstGroup, UUID oldSecondGroup) {}
 }
